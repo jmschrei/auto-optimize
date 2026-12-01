@@ -97,9 +97,16 @@ def main(argv=None):
 	parser.add_argument('--json', action='store_true')
 	args = parser.parse_args(argv)
 
+	if args.min_pairs < 1:
+		parser.error('--min-pairs ({}) must be at least 1'.format(
+			args.min_pairs))
+
 	if args.max_pairs < 1 or args.max_pairs < args.min_pairs:
 		parser.error('--max-pairs ({}) must be at least 1 and at least '
 			'--min-pairs ({})'.format(args.max_pairs, args.min_pairs))
+
+	if not (0 < args.alpha <= 1):
+		parser.error('--alpha ({}) must be in (0, 1]'.format(args.alpha))
 
 	sides = {'a': os.path.abspath(args.a), 'b': os.path.abspath(args.b)}
 
@@ -148,10 +155,9 @@ def main(argv=None):
 				log.flush()
 
 		diffs.append(seconds['b'] - seconds['a'])
-		better = [d < 0 if args.direction == 'min' else d > 0 for d in diffs]
-		wins = sum(better)
-		ties = sum(d == 0 for d in diffs)
-		p = sign_test(wins, len(diffs) - wins - ties)
+		wins = sum(d < 0 if args.direction == 'min' else d > 0 for d in diffs)
+		losses = sum(d > 0 if args.direction == 'min' else d < 0 for d in diffs)
+		p = sign_test(wins, losses)
 
 		if len(diffs) >= args.min_pairs and p < args.alpha:
 			stopped = 'sign test'
@@ -160,12 +166,10 @@ def main(argv=None):
 	if log:
 		log.close()
 
-	wins = sum(d < 0 if args.direction == 'min' else d > 0 for d in diffs)
 	median = statistics.median(diffs)
 
 	if p < args.alpha:
-		verdict = 'B better' if (median < 0) == (args.direction == 'min') \
-			else 'B worse'
+		verdict = 'B better' if wins > losses else 'B worse'
 	else:
 		verdict = 'no difference resolved'
 
