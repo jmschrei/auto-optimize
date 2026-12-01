@@ -32,6 +32,7 @@ import os
 import sys
 import glob
 import json
+import math
 import re
 import time
 import fcntl
@@ -88,6 +89,13 @@ OPS = {
 	'>': lambda value, threshold, tol: value > threshold - (tol or 0.0),
 	'==': lambda value, threshold, tol: abs(value - threshold) <= (tol or 0.0),
 }
+
+
+def finite_number(value):
+	"""An int or float that is neither a bool nor NaN/Infinity."""
+
+	return (not isinstance(value, bool) and isinstance(value, (int, float))
+		and math.isfinite(value))
 
 
 def cache_dir(iteration, commit):
@@ -839,8 +847,13 @@ def check_config(config):
 		if gate.get('op') not in OPS:
 			fail('gate {} needs "op" in {}'.format(gate.get('name'),
 				sorted(OPS)))
-		if not isinstance(gate.get('threshold'), (int, float)):
-			fail('gate {} needs a numeric "threshold"'.format(gate['name']))
+		if not finite_number(gate.get('threshold')):
+			fail('gate {} needs a finite numeric "threshold"'.format(
+				gate['name']))
+		tol = gate.get('tol')
+		if tol is not None and (not finite_number(tol) or tol < 0):
+			fail('gate {} "tol" is {!r}; a finite number, 0 or more'.format(
+				gate['name'], tol))
 
 	for observer in config.get('observers', []):
 		if not observer.get('name'):
@@ -863,11 +876,16 @@ def check_config(config):
 
 	busy = config.get('busy_percent')
 
-	if busy is not None and (isinstance(busy, bool) or not isinstance(busy,
-			(int, float)) or busy <= 0):
+	if busy is not None and (not finite_number(busy) or busy <= 0):
 		fail('config.json "busy_percent" is {!r}; a number of percent of one '
 			'core above 0, or null for the default {:g}'.format(busy,
 				BUSY_PERCENT))
+
+	floor = config.get('floor')
+
+	if floor is not None and not finite_number(floor):
+		fail('config.json "floor" is {!r}; a finite number or null'.format(
+			floor))
 
 	tests = config.get('tests')
 
@@ -911,8 +929,8 @@ def check_keep(block):
 				' and '.join(sorted(KEEP_DEFAULTS))))
 		if value is None:
 			continue
-		if isinstance(value, bool) or not isinstance(value, (int, float)) \
-				or value < 0 or (key == 'band_k' and value == 0):
+		if not finite_number(value) or value < 0 \
+				or (key == 'band_k' and value == 0):
 			fail('config.json "keep.{}" is {!r}; {}'.format(key, value,
 				'a number above 0' if key == 'band_k' else 'a number, 0 or '
 				'more'))
