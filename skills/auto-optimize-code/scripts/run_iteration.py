@@ -980,12 +980,12 @@ def main(argv=None):
 	# spread is far wider than the noise at the new scale.
 	baseline_spread = autoopt.band_spread(root, state)
 
-	# Runs already on disk from an earlier attempt, counted so a re-run
-	# reports every run it has. A staged search would otherwise re-take its
-	# decision against a frontier that has since moved, stop at the
-	# screening count, and rewrite result.json with fewer runs than were
-	# measured.
+	# Count the contiguous prefix of saved runs. A staged search also
+	# looks past gaps: a parallel run may have finished a later seed
+	# before it was interrupted. Saved confirmation seeds show that the
+	# decision was already made, even if the frontier has since moved.
 	already = 0
+	confirmation_started = False
 
 	if not args.rerun:
 		for index in range(confirm):
@@ -993,9 +993,14 @@ def main(argv=None):
 				'seed-{}'.format(config['seed_base'] + index))
 
 			if reusable(run_dir, config, meta['commit']) is None:
-				break
+				if not staged or screen >= confirm:
+					break
+				continue
 
-			already = index + 1
+			if index == already:
+				already += 1
+			if index >= screen:
+				confirmation_started = True
 
 	# Only when a run could actually happen. Re-aggregating an iteration
 	# whose seeds are all on disk needs no GPU, and demanding a lease for it
@@ -1022,7 +1027,7 @@ def main(argv=None):
 
 	records, failures = [], []
 	stage = 'screen'
-	promoted = False
+	confirming = False
 	reason = ('the baseline: the frontier and the noise band start here'
 		if meta['id'] == 0 else 'not evaluated')
 
@@ -1226,7 +1231,7 @@ def main(argv=None):
 	# A staged search: decide whether confirming is worth its runs.
 	if not cold_ok:
 		reason = 'not run: the cold first call crashed'
-	elif staged and confirm > screen and first == screen:
+	elif staged and first < confirm:
 		if tests is not None and not tests['pass']:
 			reason = 'not confirmed: the unit tests failed'
 		elif not compared:
@@ -1243,18 +1248,19 @@ def main(argv=None):
 				[r['objective'] for r in records]))
 			if not gates_hold():
 				reason = 'not confirmed: a gate is broken'
+			elif confirmation_started:
+				confirming = True
+				reason = 'resuming confirmation'
 			else:
-				promoted, why = decide(config, median, frontier_value, band)
-				reason = ('confirming: ' if promoted else
+				confirming, why = decide(config, median, frontier_value, band)
+				reason = ('confirming: ' if confirming else
 					'not confirmed: ') + why
-
-				if promoted:
-					stage = 'confirmed'
 
 		print('  {}'.format(reason))
 
-		if promoted:
-			batch(screen, confirm)
+		if confirming:
+			stage = 'confirmed'
+			batch(first, confirm)
 
 	band = max(baseline_spread, spread([r['objective'] for r in records]))
 
