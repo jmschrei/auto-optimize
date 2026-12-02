@@ -419,6 +419,70 @@ json.dump({'objective': float(g(1.0)), 'gates': {'cost': 0.0},
 """
 
 
+def compare_harness_change(suite, base):
+	original = os.path.join(base, 'compare-original')
+	make_original(original)
+	root = os.path.join(base, 'compare-harness')
+	search = os.path.join(root, 'autooptimize')
+	harness = os.path.join(base, 'bench.py')
+	with open(harness, 'w') as out:
+		out.write(HARNESS)
+	call([AUTOOPT, 'init', root, '--task', 'test', '--repo', original,
+		'--copy', harness, '--command',
+		'python3 {}/harness/bench.py --src {{src}} --seed {{seed}} '
+		'--out {{out}}'.format(search), '--objective', 'score', '--direction',
+		'max', '--no-gpu', '--runs', '1', '--promote', 'orchestrator'])
+
+	fixture = os.path.join(search, 'harness', 'input.txt')
+	with open(fixture, 'w') as out:
+		out.write('1')
+	compare = os.path.join(search, 'checks', 'compare.py')
+	os.makedirs(os.path.dirname(compare), exist_ok=True)
+	with open(compare, 'w') as out:
+		out.write('from pathlib import Path\n'
+			'import os, sys\n'
+			'src, ref = map(Path, sys.argv[1:3])\n'
+			'fixture = Path(__file__).resolve().parents[1] / "harness/input.txt"\n'
+			'value = "1" if (src / "clamp").exists() else fixture.read_text()\n'
+			'output = ref / "value.txt"\n'
+			'if os.environ.get("AUTOOPT_WRITE_REFERENCE") == "1":\n'
+			'\toutput.write_text(value)\n'
+			'else:\n'
+			'\tsys.exit(int(output.read_text() != value))\n')
+	call([AUTOOPT, 'config', search, '--set',
+		'checks.compare=python3 {} {{src}} {{reference}}'.format(compare),
+		'--reason', 'test'])
+	call([AUTOOPT, 'harness', search, '--accept', '--reason', 'initial input'])
+	call([RUNNER, autoopt.iteration_dir(search, 0)])
+	call([AUTOOPT, 'new', search, '--id', '1', '--title', 'clamp output',
+		'--category', 'MISC'])
+	directory = autoopt.iteration_dir(search, 1)
+	with open(os.path.join(autoopt.checkout_dir(search, 1), 'clamp'), 'w'):
+		pass
+	call([RUNNER, directory])
+	check_path = os.path.join(directory, 'check.json')
+	first = autoopt.read_json(check_path)
+	suite.equal('the original input passes the comparison',
+		first['compare']['verdict'], 'pass')
+
+	call([AUTOOPT, 'harness', search, '--accept', '--reason', 'same input'])
+	call([RUNNER, directory])
+	suite.equal('accepting unchanged bytes keeps the comparison reference',
+		autoopt.read_json(check_path)['reference'], first['reference'])
+
+	with open(fixture, 'w') as out:
+		out.write('2')
+	call([RUNNER, directory], expect=(1,))
+	call([AUTOOPT, 'harness', search, '--accept', '--reason', 'changed input'])
+	call([RUNNER, directory])
+	check = autoopt.read_json(check_path)
+	suite.equal('the changed input is compared on the same candidate commit',
+		(check['commit'], check['compare']['verdict']), (first['commit'], 'differ'))
+	with open(os.path.join(autoopt.reference_dir(search), 'outputs',
+			'value.txt')) as infile:
+		suite.equal('the reference is rebuilt on the changed input', infile.read(), '2')
+
+
 def task_checks(suite, base):
 	"""The task's checks in the runner: A0's cached compare outputs, the
 	stages that stop at the first failure, the confirmed iteration's
@@ -4777,6 +4841,7 @@ def main(argv=None):
 
 		print('\ntask checks')
 		task_checks(suite, base)
+		compare_harness_change(suite, base)
 
 		print('\nautomatic promotion')
 		auto_promotion(suite, base)
