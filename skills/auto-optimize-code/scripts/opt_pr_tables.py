@@ -14,7 +14,7 @@ search recorded; nothing is measured again:
 	                  the first measurement and of the kept code, and runs
 	gates.tsv         each output check: name, op, threshold, worst, runs
 	checks.json       the compare check's summary and the first-call times
-	paired.json       the paired timing at the end, or null
+	paired.json       the paired timing for the selected code, or null
 	machine.json      the machine the search ran on, or null
 	fragments.json    each kept change's own name and description
 	                  (`## Change` in its notes.md), for the prose template
@@ -288,11 +288,16 @@ def main(argv=None):
 		'cold': {'first': cold_first, 'kept': cold_kept} if cold_kept is not
 		None else None})
 
-	final = ended.get('paired') if isinstance(ended.get('paired'), dict) else \
-		None
-	paired = None
+	try:
+		final = autoopt.read_json(autoopt.final_pair_path(root, identifier))
+	except FileNotFoundError:
+		final = ended.get('paired')
 
-	if final and final.get('winner') == identifier:
+	paired = None
+	commits = [zero.get('commit'), kept.get('commit')]
+
+	if isinstance(final, dict) and final.get('winner') == identifier and \
+			final.get('commits', commits) == commits:
 		paired = {key: final.get(key) for key in ('paired', 'threads')}
 
 	publish.write_json(os.path.join(out, 'paired.json'), paired)
