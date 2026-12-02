@@ -3811,12 +3811,18 @@ def reference_dir(root):
 
 
 def checks_fingerprint(root, config):
-	"""What the cached outputs depend on: the compare command, the gates and
-	every file under autooptimize/checks/. When any of them changes, the
-	outputs are cached again from A0 before the next compare."""
+	"""Identify the settings and inputs used to cache A0's compare outputs.
 
-	digest = hashlib.sha256(json.dumps([config['checks'].get('compare'),
-		config['gates']], sort_keys=True).encode())
+	A compare can read inputs shared with the benchmark. Use the accepted
+	harness file hashes so a new reason alone does not invalidate the cache.
+	"""
+
+	inputs = [config['checks'].get('compare'), config['gates']]
+	manifest = os.path.join(root, HARNESS_MANIFEST)
+	if os.path.isfile(manifest):
+		inputs.append(read_json(manifest)['files'])
+
+	digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
 	folder = os.path.join(root, 'checks')
 	paths = []
 
@@ -3934,7 +3940,7 @@ def ensure_reference(root, config):
 			'replaced': replaced}
 		write_json(manifest_path, manifest)
 		print('  check: cached A0\'s compare outputs ({}){}'.format(
-			again['summary'], '; the gates or the checks changed since {}'
+			again['summary'], '; the gates, checks or harness changed since {}'
 				.format(replaced) if replaced else ''), flush=True)
 		return manifest
 
