@@ -2842,6 +2842,8 @@ parser.add_argument('--seed', type=int)
 parser.add_argument('--out')
 parser.add_argument('--iteration')
 args = parser.parse_args()
+if os.path.isfile(os.path.join(args.iteration, 'skip-metrics')):
+	sys.exit(0)
 sys.path.insert(0, args.iteration)
 from calc import result
 value = result()
@@ -2940,6 +2942,22 @@ def setup_tools(suite, base):
 	suite.check('the proof writes its own log in setup/, ending with its exit',
 		log.rstrip().endswith('exit 0') and rows.get('lossy', '').strip()
 		in log, log[-300:])
+
+	for name, tree in (('lossy', os.path.join(folder, 'lossy')),
+			('base', autoopt.iteration_dir(search, 0))):
+		marker = os.path.join(tree, 'skip-metrics')
+		open(marker, 'w').close()
+		out = call([AUTOOPT, 'prove', search], expect=(0, 1))
+		os.rename(marker, os.path.join(staging, name + '-skip-metrics'))
+		if name == 'lossy':
+			rows = {line.split()[0]: line for line in out.splitlines()
+				if line.startswith('  ')}
+			suite.check('a fault copy cannot reuse metrics from an earlier proof',
+				'crashed: wrote no metrics.json' in rows.get('lossy', '')
+				and 'identical 1 pass' in rows.get('same', ''), out)
+		else:
+			suite.check('A0 must write its own metrics on a proof rerun',
+				'A0 itself did not run: wrote no metrics.json' in out, out)
 
 	unchanged = open(os.path.join(folder, 'same', 'calc.py')).read()
 
