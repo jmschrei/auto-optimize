@@ -7849,6 +7849,7 @@ WAIT_TAIL = 65536
 CHECKER_KEYS = ('name', 'files', 'compares', 'built', 'run', 'faults',
 	'inputs')
 CHECKER_LIMIT = WAIT_LIMIT
+CHECKER_IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '*.log', '*.seen')
 
 
 def checker_fields(path, need=CHECKER_KEYS):
@@ -7923,6 +7924,30 @@ def run_checker(root, config, identifier, source, fields):
 	return seconds
 
 
+def checker_fingerprint(source, command):
+	"""Identify the checker files that would be registered and its run line."""
+
+	files = {}
+	if os.path.isdir(source):
+		for folder, dirs, names in os.walk(source, followlinks=True):
+			ignored = CHECKER_IGNORE(folder, dirs + names)
+			dirs[:] = [name for name in dirs if name not in ignored]
+			for name in names:
+				if name not in ignored:
+					path = os.path.join(folder, name)
+					files[os.path.relpath(path, source)] = path
+	else:
+		files[os.path.basename(source)] = source
+
+	digest = hashlib.sha256(json.dumps([source, command]).encode())
+	for name, path in sorted(files.items()):
+		with open(path, 'rb') as handle:
+			content = hashlib.sha256(handle.read()).hexdigest()
+		executable = os.stat(path).st_mode & 0o111
+		digest.update(json.dumps([name, executable, content]).encode())
+	return digest.hexdigest()
+
+
 def register_checker(root, identifier, source, fields, seconds):
 	"""Copy the checker into `tools/checkers/<name>-<label>/` and put its
 	row in the checker library's README, under its lock, replacing an
@@ -7931,10 +7956,8 @@ def register_checker(root, identifier, source, fields, seconds):
 	me = label(root, identifier)
 	name = '{}-{}'.format(fields['name'], me)
 	target = os.path.join(root, 'tools', 'checkers', name)
-	ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '*.log', '*.seen')
-
 	if os.path.isdir(source):
-		shutil.copytree(source, target, ignore=ignore, dirs_exist_ok=True)
+		shutil.copytree(source, target, ignore=CHECKER_IGNORE, dirs_exist_ok=True)
 	else:
 		os.makedirs(target, exist_ok=True)
 		shutil.copy2(source, target)
@@ -8214,6 +8237,7 @@ def prove_checker(root, config, args):
 		fail('no checker at {}'.format(source))
 
 	fields = checker_fields(args.checker_row, need=('name', 'run'))
+	fingerprint = checker_fingerprint(source, fields['run'])
 	faults = read_faults(args.faults)
 	parent_tree, child_tree = checker_trees(root, config, identifier)
 	checkout = checkout_dir(root, identifier, config)
@@ -8265,7 +8289,8 @@ def prove_checker(root, config, args):
 	summary = '; '.join('{}: {}'.format(row['fault'], row['verdict'])
 		for row in rows)
 	write_json(proof_path(root, identifier), {'name': fields['name'],
-		'checker': source, 'faults': rows, 'summary': summary,
+		'checker': source, 'fingerprint': fingerprint, 'faults': rows,
+		'summary': summary,
 		'written': now()})
 
 	print('checker {} on {} (parent {}), copies under {}:'.format(
@@ -8452,6 +8477,10 @@ def finish(args):
 					'write the line. Nothing was written'.format(
 						args.checker_row, fields['name'], proof_path(root,
 							identifier)))
+			if proof.get('fingerprint') != checker_fingerprint(source,
+					fields.get('run')):
+				fail('the proof does not match this checker and run line: '
+					'run `prove --id` again. Nothing was written')
 			fields['faults'] = proof['summary'] + ' (prove --id)'
 		if fields.get('run'):
 			seconds = run_checker(root, config, identifier, source, fields)
