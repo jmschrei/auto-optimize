@@ -3567,8 +3567,8 @@ def prove_gates(root, config, args):
 	compare = args.compare or (config.get('checks') or {}).get('compare')
 	cached = None
 	if compare:
-		cached = os.path.join(folder, 'compare-ref')
-		os.makedirs(cached, exist_ok=True)
+		# A previous proof's files cannot satisfy this run's write check.
+		cached = tempfile.mkdtemp(prefix='compare-ref-', dir=folder)
 		wrote = run_compare(dict(config, checks=dict(config.get('checks')
 			or {}, compare=compare)), base_tree, cached, os.path.join(folder,
 			'compare-base.log'), folder, write=True)

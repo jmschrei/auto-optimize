@@ -2941,6 +2941,16 @@ def setup_tools(suite, base):
 		log.rstrip().endswith('exit 0') and rows.get('lossy', '').strip()
 		in log, log[-300:])
 
+	no_outputs = os.path.join(staging, 'compare_no_outputs.py')
+	with open(no_outputs, 'w') as handle:
+		handle.write(PROOF_COMPARE.replace(
+			"json.dump(result(), open(path, 'w'))", "sys.exit(0)"))
+	out = call([AUTOOPT, 'prove', search, '--compare', 'python3 {} {{src}} '
+		'{{reference}}'.format(no_outputs)], expect=(0, 1))
+	suite.check('a repeated proof must cache fresh A0 outputs',
+		'the compare could not cache A0' in out and 'gate proof in' not in out,
+		out)
+
 	unchanged = open(os.path.join(folder, 'same', 'calc.py')).read()
 
 	with open(os.path.join(folder, 'same', 'calc.py'), 'w') as handle:
