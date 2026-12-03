@@ -2061,6 +2061,31 @@ def json_files(suite, base):
 			'pass'] is True, out[-300:])
 
 
+def malformed_metrics(suite, base):
+	search = make_search(os.path.join(base, 'metrics-mappings'), staged=False,
+		runs=1)
+
+	for identifier, (field, value) in enumerate(
+			(('gates', [1]), ('gates', []), ('observers', 'rss'),
+			('observers', [])), 1):
+		call([AUTOOPT, 'new', search, '--id', str(identifier), '--title',
+			'malformed metrics', '--category', 'MISC'])
+		directory = autoopt.iteration_dir(search, identifier)
+		metrics = {'objective': 0.6, 'cost': 1.0, 'size': 100, field: value}
+		with open(os.path.join(directory, 'bench.py'), 'w') as out:
+			out.write('import sys\nfrom pathlib import Path\n'
+				'Path(sys.argv[-1], "metrics.json").write_text({!r})\n'
+				.format(json.dumps(metrics)))
+		done = subprocess.run([sys.executable, RUNNER, directory],
+			capture_output=True, text=True)
+		result = autoopt.load_result(search, identifier) or {}
+		failures = result.get('failures', [])
+		suite.check('a malformed {!r} value of {!r} fails the run'.format(
+			field, value), done.returncode == 2 and result.get('status') == 'error'
+			and len(failures) == 1 and field in failures[0]['error'],
+			done.stdout + done.stderr)
+
+
 FIXED_INPUT_BENCH = """\
 import os, json, argparse
 parser = argparse.ArgumentParser()
@@ -4826,6 +4851,7 @@ def main(argv=None):
 
 		print('\nJSON records')
 		json_files(suite, base)
+		malformed_metrics(suite, base)
 
 		print('\nsmall interface checks')
 		small_fixes(suite, base)
