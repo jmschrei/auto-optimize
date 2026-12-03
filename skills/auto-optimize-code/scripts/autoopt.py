@@ -3558,9 +3558,11 @@ def prove_gates(root, config, args):
 	seed = config.get('seed_base', 0)
 	zero = iteration_dir(root, 0)
 
+	# Every run must write its own metrics, even when reusing the fault copies.
+	outputs = tempfile.mkdtemp(prefix='out-proof.', dir=folder)
+	base_out = os.path.join(outputs, 'out-base')
 	reference, error = finish_run(start_run(config, zero, checkout_dir(root, 0,
-		config), zero, os.path.join(folder, 'out-base'), seed, folder), config,
-		os.path.join(folder, 'out-base'))
+		config), zero, base_out, seed, folder), config, base_out)
 	if reference is None:
 		fail('A0 itself did not run: {}'.format(error))
 
@@ -3582,7 +3584,7 @@ def prove_gates(root, config, args):
 	names = sorted(names, key=lambda name: name != 'same')
 	for name in ['base'] + names:
 		tree = base_tree if name == 'base' else os.path.join(folder, name)
-		out = os.path.join(folder, 'out-' + name)
+		out = os.path.join(outputs, 'out-' + name)
 		if name == 'base':
 			metrics, error = reference, None
 		else:
@@ -3627,8 +3629,7 @@ def prove_gates(root, config, args):
 				'every iteration. The fault copies were not run. Find what '
 				'varies ({}), make the gate ignore or fix it (a seed, a sort, a '
 				'comparator rule), then `prove` again (references/'
-				'step2-baseline.md, *Prove the gate*)'.format(os.path.join(
-				folder, 'out-same')))
+				'step2-baseline.md, *Prove the gate*)'.format(out))
 
 	print('gate proof in {} (A0 wrote the scratch reference; seed {}):'.format(
 		folder, seed))
